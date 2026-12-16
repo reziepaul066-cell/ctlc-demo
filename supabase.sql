@@ -23,3 +23,5 @@ insert into storage.buckets (id,name,public,allowed_mime_types,file_size_limit)
 values ('recordings','recordings',true,array['audio/*'],52428800);
 create policy "Upload recordings as CTLC admin" on storage.objects for insert to authenticated
 with check (bucket_id = 'recordings' and exists (select 1 from public.admin_users where user_id = auth.uid()));
+create policy "Read own CTLC uploads" on storage.objects for select to authenticated using (bucket_id='recordings' and owner_id=auth.uid()::text and exists(select 1 from public.admin_users where user_id=auth.uid()));
+create policy "Remove own unused CTLC uploads" on storage.objects for delete to authenticated using (bucket_id='recordings' and owner_id=auth.uid()::text and exists(select 1 from public.admin_users where user_id=auth.uid()) and not exists(select 1 from public.content c where c.kind='recordings' and right(c.payload->>'audio',length(storage.objects.name)+1)='/'||storage.objects.name));

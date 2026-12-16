@@ -18,6 +18,23 @@ const player = document.querySelector('#player');
 const audio = player.querySelector('audio');
 let data = remote ? Object.fromEntries(sections.map(k=>[k,[]])) : structuredClone(starter);
 let session = null;
+function clearSession(){
+  session = null;
+  sessionStorage.removeItem('ctlc-session');
+  for(const kind of sections)data[kind]=publicItems(kind);
+}
+async function loadAdminSession(candidate){
+  session = candidate;
+  try {
+    const admins=await request('/rest/v1/admin_users?select=user_id&user_id=eq.'+encodeURIComponent(session.user.id));
+    if(!admins.length)throw Error('This account has no CTLC admin access.');
+    await refresh();
+    sessionStorage.setItem('ctlc-session',JSON.stringify({user:{id:session.user.id},access_token:session.access_token,expires_at:session.expires_at}));
+  }catch(error){
+    clearSession();
+    throw error;
+  }
+}
 
 if (!remote) { try { data = {...data, ...JSON.parse(localStorage.getItem('ctlc-demo'))}; } catch {} }
 const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -52,8 +69,25 @@ async function refresh(){
   const rows=await request('/rest/v1/content?select=id,kind,published,payload');
   data=Object.fromEntries(sections.map(k=>[k,rows.filter(r=>r.kind===k).map(r=>({...r.payload,id:r.id,published:r.published}))]));
 }
+const storageBase = root + '/storage/v1/object/public/recordings/';
+async function cleanupUpload(url, id) {
+  if (!remote || !url?.startsWith(storageBase + id + '/')) return;
+  if (data.recordings.some(item => item.audio === url)) return;
+  const path = url.slice(storageBase.length);
+  if (!/^[a-z0-9-]+\/[a-f0-9-]{36}-[a-z0-9._-]+$/i.test(path)) return;
+  try {
+    const deleted = await request('/storage/v1/object/recordings', {
+      method:'DELETE', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({prefixes:[path]})
+    });
+    if (!deleted?.length) throw Error('File still in storage');
+  } catch {
+    alert('The unused audio file could not be removed. Check Supabase Storage.');
+  }
+}
 async function persist(kind,item,remove=false){
   if(remote){
+    const oldAudio = kind==='recordings' && data.recordings.find(r=>r.id===item.id)?.audio;
     const id=encodeURIComponent(item.id);
     if(remove)await request('/rest/v1/content?id=eq.'+id,{method:'DELETE'});
     else{
@@ -61,6 +95,7 @@ async function persist(kind,item,remove=false){
       await request('/rest/v1/content',{method:'POST',headers:{'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify({id,kind,published,payload})});
     }
     await refresh();
+    if (oldAudio && (remove || oldAudio!==item.audio)) await cleanupUpload(oldAudio,item.id);
   }else{
     data[kind]=data[kind].filter(r=>r.id!==item.id);
     if(!remove)data[kind].push(item);
@@ -94,7 +129,7 @@ function filterTracks(form){
     (!q.from||r.recorded&&r.recorded>=q.from) && (!q.to||r.recorded&&r.recorded<=q.to)
   ));
 }
-const scopes={recordings:[['title','Title'],['book','Bible book','book'],['speaker','Speaker','speaker'],['series','Series','series'],['event','Calendar event','event'],['recorded','Date recorded','date'],['audio','Audio URL','url'],['file','Upload audio','file']],
+const scopes={recordings:[['title','Title'],['book','Bible book','book'],['speaker','Speaker','speaker'],['series','Series','series'],['event','Calendar event','event'],['recorded','Date recorded','date'],['audio','Audio URL','url'],['file','Upload audio (up to 50 MB)','file']],
  events:[['title','Event title'],['start','Start date','date'],['end','End date','date'],['venue','Venue'],['body','Event details','long']],
  articles:[['title','Title'],['author','Author'],['body','Article body','long']],
  links:[['title','Link label'],['url','Destination URL','url'],['group','Section','group'],['order','Display order','number']],
@@ -171,6 +206,29 @@ function render(){
     main.innerHTML='<h1>'+grp+'</h1>'+publicItems('links').filter(x=>x.group===grp&&safeUrl(x.url)).sort((a,b)=>a.order-b.order).map(x=>row(x.title,new URL(x.url).hostname,'<a href="'+esc(safeUrl(x.url))+'">Open resource</a>')).join('');
   }else if(key==='search')main.innerHTML='<h1>Search CTLC</h1><label>Search recordings, articles, or events<input type="search" id="site-search"></label><section id="matches"></section>';
   else main.innerHTML=home();
+  const recordingForm = main.querySelector('form[data-kind="recordings"]');
+  if(recordingForm){
+    const preview = document.createElement('audio');
+    preview.controls = true;
+    preview.preload = 'metadata';
+    preview.setAttribute('aria-label','Preview recording');
+    const current = data.recordings.find(r=>r.id===recordingForm.dataset.id);
+    let blob;
+    const update = () => {
+      if(blob) URL.revokeObjectURL(blob);
+      const file = recordingForm.elements.file.files[0];
+      blob = file && URL.createObjectURL(file);
+      const src = blob || audioUrl(recordingForm.elements.audio.value || current?.audio);
+      preview.hidden = !src;
+      if(src) preview.src = src;
+      else preview.removeAttribute('src');
+    };
+    recordingForm.elements.file.addEventListener('change',update);
+    recordingForm.elements.audio.addEventListener('change',update);
+    window.addEventListener('hashchange',()=>{if(blob) URL.revokeObjectURL(blob);},{once:true});
+    recordingForm.querySelector('.grid').after(preview);
+    update();
+  }
   const notice=document.createElement('p');notice.id='notice';notice.role='status';main.prepend(notice);
 }
 function notice(message){document.querySelector('#notice').textContent=message;}
@@ -192,7 +250,7 @@ main.addEventListener('submit',async event=>{
   try{
     if(form.id==='login'){
       session=await request('/auth/v1/token?grant_type=password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(values)});
-      try{const admins=await request('/rest/v1/admin_users?select=user_id&user_id=eq.'+encodeURIComponent(session.user.id));if(!admins.length)throw Error('This account has no CTLC admin access.');await refresh();}catch(error){session=null;throw error;}
+      await loadAdminSession(session);
       render();return;
     }
     if(form.id!=='edit')return;
@@ -208,7 +266,9 @@ main.addEventListener('submit',async event=>{
     if(kind==='links'&&!safeUrl(item.url))throw Error('Enter an HTTP or HTTPS link.');
     if(kind==='recordings'){
       const file=values.file;
-      if(file?.size){
+      if(file?.name){
+        if (!file.size || file.size > 52428800) throw Error('Select a non-empty audio file up to 50 MB.');
+        form.querySelector('button').textContent='Uploading…';
         if(!file.type.startsWith('audio/'))throw Error('Choose an audio file.');
         const path=item.id+'/'+crypto.randomUUID()+'-'+file.name.replace(/[^a-z0-9.\-_]/gi,'_');
         const encoded=path.split('/').map(encodeURIComponent).join('/');
@@ -219,9 +279,17 @@ main.addEventListener('submit',async event=>{
       if(item.audio&&!audioUrl(item.audio))throw Error('Enter a valid audio URL.');
       if(item.published&&!item.audio)throw Error('Add audio before publishing this recording.');
     }
-    await persist(kind,item);
+    try {
+      await persist(kind,item);
+    } catch(error) {
+      if (kind==='recordings' && values.file?.size) await cleanupUpload(item.audio,item.id);
+      throw error;
+    }
     location.hash='admin/'+kind;
-  }catch(error){notice(error.message);}finally{delete form.dataset.busy;}
+  }catch(error){notice(error.message);}finally{
+    delete form.dataset.busy;
+    if(form.id==='edit')form.querySelector('button').textContent='Save changes';
+  }
 });
 main.addEventListener('click',async event=>{
   const btn=event.target.closest('button');
@@ -264,8 +332,14 @@ main.addEventListener('click',async event=>{
     player.hidden=false;document.querySelector('#playing').textContent=item.title;
     audio.play().catch(()=>notice('Playback could not start. Check the audio file or press Play in the player.'));
   }
-  if('signout' in btn.dataset){session=null;try{await refresh();render();}catch(error){render();notice(error.message);}}
+  if('signout' in btn.dataset){
+    const logout=request('/auth/v1/logout?scope=local',{method:'POST'});
+    clearSession();
+    render();
+    try{await logout;}catch{notice('Signed out on this device. Server sign-out could not be confirmed.');}
+  }
   if('remove' in btn.dataset){
+    if(btn.form.dataset.busy)return;
     const form=btn.form,kind=form.dataset.kind;
     if(!confirm('Remove this item from the site?'))return;
     try{await persist(kind,{id:form.dataset.id},true);location.hash='admin/'+kind;}catch(error){notice(error.message);}
@@ -313,6 +387,11 @@ if (remote && setupToken && ['invite','recovery'].includes(invitation.get('type'
     }
   });
 } else {
-  render();
-  if(remote)refresh().then(render).catch(error=>notice(error.message));
+  if(remote){
+    main.textContent='Loading CTLC…';
+    const saved=JSON.parse(sessionStorage.getItem('ctlc-session') || 'null');
+    if(saved && saved.expires_at*1000>Date.now()){
+      loadAdminSession(saved).then(render).catch(()=>refresh().then(render).catch(error=>{render();notice(error.message);}));
+    }else refresh().then(render).catch(error=>{render();notice(error.message);});
+  }else render();
 }

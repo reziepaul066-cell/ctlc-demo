@@ -13,7 +13,7 @@ From this directory run `python -m http.server 8765 --bind 127.0.0.1`, then visi
 3. Put the project URL and browser-safe publishable or legacy anon key in `config.js`. Keep service-role and secret keys out of source control.
 4. Sign in at `#admin` and add content. A new connected project starts empty. Published content appears on the public site and linked recordings appear automatically under their event. The page must be reloaded to fetch edits from another browser.
 
-The demo bucket serves audio by public URL. Content policies hide draft entries, but anyone with a draft audio URL can access the file. Use public sample media only. Removing a recording entry does not delete its storage object. The demo uses browser-side search and is intended for a small catalog.
+The demo bucket serves audio by public URL. Content policies hide draft entries, but anyone with a draft audio URL can access the file. Use public sample media only. Removing or replacing an upload attempts to delete the unused file if it belongs to the signed-in uploader. The demo uses browser-side search and is intended for a small catalog.
 
 ## GitHub Pages
 
