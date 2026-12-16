@@ -112,6 +112,43 @@ function admin(kind,id){
   if(!item)return header+'<h2>'+labels[kind]+'</h2>'+(kind!=='home'||!data.home.length?'<a class="button" href="#admin/'+kind+'/new">Add item</a>':'')+data[kind].map(x=>row(x.title,x.published?'Published':'Draft','<a href="#admin/'+kind+'/'+encodeURIComponent(x.id)+'">Edit</a>')).join('');
   return header+'<h2>'+(id==='new'?'Add':'Edit')+' '+labels[kind].toLowerCase()+'</h2><form id="edit" data-kind="'+kind+'" data-id="'+esc(id)+'"><div class="grid">'+scopes[kind].map(f=>field(f,item)).join('')+'</div>'+(kind==='recordings'?'<p>Date uploaded · '+(item.uploaded?esc(date(item.uploaded)):'Set automatically after a file upload')+'</p>'+(item.audio&&!safeUrl(item.audio)?'<p>Current audio · bundled sample</p>':''):'')+'<p><label><input style="width:auto;display:inline" type="checkbox" name="published" '+(item.published?'checked':'')+'> Published</label></p><div class="actions"><button>Save changes</button><a class="button secondary" href="#admin/'+kind+'">Cancel</a>'+(id!=='new'?'<button type="button" class="secondary" data-remove>Remove</button>':'')+'</div></form>';
 }
+let calendarDate = '';
+function meetingCalendar(){
+  const meetings = eventList();
+  const matches = calendarDate
+    ? meetings.filter(e => e.start <= calendarDate && calendarDate <= (e.end || e.start))
+    : meetings;
+  return `<h1>Meeting Calendar</h1>
+    <div class="actions calendar-tools">
+      <label>Find meetings by date
+        <input type="date" id="meeting-date" value="${esc(calendarDate)}">
+      </label>
+      <button type="button" class="secondary" id="all-dates">All dates</button>
+    </div>
+    <section aria-live="polite">
+      <h2>${calendarDate ? esc(date(calendarDate)) : 'All meetings'}</h2>
+      ${matches.length ? eventRows(matches) : empty('No meetings scheduled for this date.')}
+    </section>`;
+}
+main.addEventListener('change', event => {
+  if(event.target.id !== 'meeting-date') return;
+  calendarDate = event.target.value;
+  const panel = main.querySelector('section');
+  const updated = document.createElement('div');
+  updated.innerHTML = meetingCalendar();
+  panel.innerHTML = updated.querySelector('section').innerHTML;
+});
+main.addEventListener('click', event => {
+  if(event.target.id === 'all-dates'){
+    calendarDate = '';
+    render();
+    document.querySelector('#meeting-date').focus();
+  }
+  if(event.target.id === 'meeting-date' && event.target.showPicker){
+    try { event.target.showPicker(); } catch {}
+  }
+});
+
 function render(){
   const [key='home',raw,edit]=route();
   const id=raw?decodeURIComponent(raw):'';
@@ -121,7 +158,7 @@ function render(){
   else if(key==='recordings')main.innerHTML=recordingFilters();
   else if(key==='events'){
     const e=publicItems('events').find(x=>x.id===id);
-    main.innerHTML=id?(e?back(key)+'<h1>'+esc(e.title)+'</h1><p>'+esc(period(e)+' · '+e.venue)+'</p><p>'+esc(e.body)+'</p><h2>Event recordings</h2>'+trackRows(trackList().filter(r=>r.event===e.id)):empty('Event unavailable.')):'<h1>Meeting Calendar</h1>'+eventRows(eventList());
+    main.innerHTML=id?(e?back(key)+'<h1>'+esc(e.title)+'</h1><p>'+esc(period(e)+' · '+e.venue)+'</p><p>'+esc(e.body)+'</p><h2>Event recordings</h2>'+trackRows(trackList().filter(r=>r.event===e.id)):empty('Event unavailable.')):meetingCalendar();
   }else if(key==='articles'){
     const a=publicItems('articles').find(x=>x.id===id);
     main.innerHTML=id?(a?back(key)+'<h1>'+esc(a.title)+'</h1><p>'+esc(a.author)+'</p><p style="white-space:pre-wrap">'+esc(a.body)+'</p>':empty('Article unavailable.')):'<h1>Articles</h1>'+publicItems(key).map(x=>row(x.title,x.author,'<a href="'+href(key,x.id)+'">Read</a>')).join('');
