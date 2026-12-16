@@ -241,5 +241,46 @@ main.addEventListener('click',async event=>{
 });
 document.querySelector('#close-player').addEventListener('click',()=>{audio.pause();audio.removeAttribute('src');audio.load();player.hidden=true;});
 addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
-render();
-if(remote)refresh().then(render).catch(error=>notice(error.message));
+const invitation = new URLSearchParams(location.hash.slice(1));
+const setupToken = invitation.get('access_token');
+if (remote && setupToken && ['invite','recovery'].includes(invitation.get('type'))) {
+  history.replaceState(null, '', '#admin');
+  main.innerHTML = `<h1>Set your CTLC password</h1>
+    <form class="panel" id="setup">
+      <div class="grid">
+        <label>New password<input type="password" name="password" autocomplete="new-password" minlength="12" required></label>
+        <label>Confirm password<input type="password" name="confirm" autocomplete="new-password" minlength="12" required></label>
+      </div>
+      <p role="status">Use at least 12 characters.</p>
+      <button>Set password</button>
+    </form>`;
+  const setup = document.querySelector('#setup');
+  setup.addEventListener('submit', async event => {
+    event.preventDefault();
+    event.stopPropagation();
+    const status = setup.querySelector('[role=status]');
+    const {password, confirm} = Object.fromEntries(new FormData(setup));
+    if (password !== confirm) {
+      status.textContent = 'Passwords do not match.';
+      return;
+    }
+    const button = setup.querySelector('button');
+    button.disabled = true;
+    try {
+      await request('/auth/v1/user', {
+        method: 'PUT',
+        headers: {Authorization: 'Bearer '+setupToken, 'Content-Type': 'application/json'},
+        body: JSON.stringify({password})
+      });
+      setup.reset();
+      render();
+      notice('Password saved. Sign in with your CTLC admin email and new password.');
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  });
+} else {
+  render();
+  if(remote)refresh().then(render).catch(error=>notice(error.message));
+}
