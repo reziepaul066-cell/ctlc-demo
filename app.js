@@ -16,7 +16,7 @@ const main = document.querySelector('main');
 const nav = document.querySelector('#nav');
 const player = document.querySelector('#player');
 const audio = player.querySelector('audio');
-let data = structuredClone(starter);
+let data = remote ? Object.fromEntries(sections.map(k=>[k,[]])) : structuredClone(starter);
 let session = null;
 
 if (!remote) { try { data = {...data, ...JSON.parse(localStorage.getItem('ctlc-demo'))}; } catch {} }
@@ -39,9 +39,10 @@ const eventList = () => [...publicItems('events')].sort((a,b)=>a.start.localeCom
 const upcomingEvents = () => eventList().filter(e=>(e.end||e.start)>=new Date().toLocaleDateString('en-CA',{timeZone:'Asia/Kolkata'}));
 
 async function request(path, options={}) {
-  const response=await fetch(root+path,{...options,headers:{apikey:supabase.anonKey,Authorization:'Bearer '+(session?.access_token||supabase.anonKey),...options.headers}});
+  const response=await fetch(root+path,{...options,headers:{apikey:supabase.anonKey,...(session ? {Authorization:'Bearer '+session.access_token} : {}),...options.headers}});
   if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||error.error_description||'Supabase request failed ('+response.status+').');}
-  return response.status===204?null:response.json();
+  const body = await response.text();
+  return body ? JSON.parse(body) : null;
 }
 async function refresh(){
   if(!remote)return;

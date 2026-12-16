@@ -1,12 +1,12 @@
 # CTLC website demo
 
-The public site and admin panel run as static files. The local demo starts with sample meetings, articles, links, and synthesized Bible readings. It saves edits in the current browser. Demo dates and recordings are illustrative.
+The public site and admin panel run as static files. The local demo starts with sample meetings, articles, links, and synthesized Bible readings. The configured demo reads from the CTLC Supabase project. Clearing both config.js values switches to isolated browser storage. Demo dates and recordings are illustrative.
 
 ## Run locally
 
 From this directory run `python -m http.server 8765 --bind 127.0.0.1`, then visit http://127.0.0.1:8765/. Add `#admin` to open the demo admin.
 
-## Supabase mode
+## Setup for a fresh Supabase project
 
 1. Create a Supabase **demo** project and run `supabase.sql` in its SQL Editor.
 2. Create an email/password account under Authentication, then run `insert into public.admin_users (user_id) values ('YOUR_AUTH_USER_UUID');` in the SQL Editor using the account's actual UUID.
