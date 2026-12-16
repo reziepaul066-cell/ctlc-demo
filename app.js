@@ -40,7 +40,10 @@ const upcomingEvents = () => eventList().filter(e=>(e.end||e.start)>=new Date().
 
 async function request(path, options={}) {
   const response=await fetch(root+path,{...options,headers:{apikey:supabase.anonKey,...(session ? {Authorization:'Bearer '+session.access_token} : {}),...options.headers}});
-  if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||error.error_description||error.msg||'Supabase request failed ('+response.status+').');}
+  if(!response.ok){const error=await response.json().catch(()=>({}));const failure = new Error(error.message || error.error_description || error.msg || 'Supabase request failed (' + response.status + ').');
+    failure.status = response.status;
+    throw failure;
+  }
   const body = await response.text();
   return body ? JSON.parse(body) : null;
 }
@@ -235,9 +238,20 @@ main.addEventListener('click',async event=>{
       });
       notice('Check your email for a password reset link. Open it on this computer.');
     } catch(error) {
-      notice(error.message);
+      if (error.status !== 429 && !/rate limit/i.test(error.message)) {
+        notice(error.message);
+        btn.disabled = false;
+        return;
+      }
+      notice('Email limit reached. Check your inbox and spam folder for the latest password reset email. Open it on this computer. If it has expired, try again later.');
     } finally {
-      btn.disabled = false;
+      if (btn.disabled) {
+        btn.textContent = 'Check your inbox';
+        setTimeout(() => {
+          btn.textContent = 'Email me a password reset link';
+          btn.disabled = false;
+        }, 60000);
+      }
     }
     return;
   }
