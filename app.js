@@ -40,7 +40,7 @@ const upcomingEvents = () => eventList().filter(e=>(e.end||e.start)>=new Date().
 
 async function request(path, options={}) {
   const response=await fetch(root+path,{...options,headers:{apikey:supabase.anonKey,...(session ? {Authorization:'Bearer '+session.access_token} : {}),...options.headers}});
-  if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||error.error_description||'Supabase request failed ('+response.status+').');}
+  if(!response.ok){const error=await response.json().catch(()=>({}));throw Error(error.message||error.error_description||error.msg||'Supabase request failed ('+response.status+').');}
   const body = await response.text();
   return body ? JSON.parse(body) : null;
 }
@@ -105,7 +105,7 @@ function field([key,label,type='text'],item){
   return '<label>'+label+control+'</label>';
 }
 function admin(kind,id){
-  if(remote&&!session)return '<h1>Admin sign-in</h1><form id="login" class="panel"><div class="grid"><label>Email<input type="email" name="email" required></label><label>Password<input type="password" name="password" required></label></div><button>Sign in</button></form>';
+  if(remote&&!session)return '<h1>Admin sign-in</h1><form id="login" class="panel"><div class="grid"><label>Email<input type="email" name="email" required></label><label>Password<input type="password" name="password" required></label></div><div class="actions"><button>Sign in</button><button type="button" class="secondary" data-recover>Email me a password reset link</button></div></form>';
   kind=sections.includes(kind)?kind:'recordings';
   const menu='<div class="actions adminnav">'+sections.map(k=>'<a class="button secondary" href="#admin/'+k+'">'+labels[k]+'</a>').join('')+(remote?'<button data-signout>Sign out</button>':'')+'</div>';
   const item=id==='new'?{}:data[kind].find(x=>x.id===id);
@@ -223,6 +223,24 @@ main.addEventListener('submit',async event=>{
 main.addEventListener('click',async event=>{
   const btn=event.target.closest('button');
   if(!btn)return;
+  if(btn.hasAttribute('data-recover')){
+    const email = btn.form.elements.email;
+    if(!email.reportValidity()) return;
+    btn.disabled = true;
+    try {
+      await request('/auth/v1/recover', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email:email.value.trim()})
+      });
+      notice('Check your email for a password reset link. Open it on this computer.');
+    } catch(error) {
+      notice(error.message);
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
   if(btn.dataset.play){
     const item=publicItems('recordings').find(x=>x.id===btn.dataset.play);
     if(!item)return;
